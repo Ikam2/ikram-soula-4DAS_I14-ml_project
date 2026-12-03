@@ -1,0 +1,137 @@
+import argparse
+import subprocess
+import sys
+
+import pandas as pd
+from prefect import flow, task
+
+from main import (
+    evaluate_model,
+    load_model,
+    predict,
+    prepare_data,
+    save_model,
+    train_model,
+)
+
+FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
+
+
+def run_tool(*args):
+    subprocess.run([sys.executable, "-m", *args], check=True)
+
+
+@task
+def install_task():
+    run_tool("pip", "install", "-r", "requirements.txt")
+
+
+@task
+def format_task():
+    run_tool("black", *FILES)
+
+
+@task
+def quality_task():
+    run_tool("flake8", "--max-line-length=120", *FILES)
+
+
+@task
+def security_task():
+    run_tool("bandit", "-ll", *FILES)
+
+
+@task
+def prepare_task():
+    return prepare_data()
+
+
+@task
+def train_task(x_train, y_train):
+    return train_model(x_train, y_train)
+
+
+@task
+def save_task(model):
+    save_model(model)
+
+
+@task
+def load_task():
+    return load_model()
+
+
+@task
+def evaluate_task(model, x_test, y_test):
+    evaluate_model(model, x_test, y_test)
+
+
+@task
+def predict_task(x_test):
+    scores = predict(x_test)
+    series = pd.Series(scores, index=x_test.index, name="risk_score")
+    series.to_csv("predictions.csv")
+
+
+@task
+def test_task():
+    run_tool("pytest", "-q", "test_model_pipeline.py")
+
+
+@flow(name="install")
+def install_flow():
+    install_task()
+
+
+@flow(name="code", log_prints=True)
+def code_flow():
+    format_task()
+    quality_task()
+    security_task()
+    test_task()
+
+
+@flow(name="all", log_prints=True)
+def all_flow():
+    code_flow()
+    x_train, x_test, y_train, y_test = prepare_task()
+    model = train_task(x_train, y_train)
+    save_task(model)
+    evaluate_task(model, x_test, y_test)
+
+
+@flow(name="train", log_prints=True)
+def train_flow():
+    x_train, _, y_train, _ = prepare_task()
+    model = train_task(x_train, y_train)
+    save_task(model)
+
+
+@flow(name="evaluate", log_prints=True)
+def evaluate_flow():
+    _, x_test, _, y_test = prepare_task()
+    model = load_task()
+    evaluate_task(model, x_test, y_test)
+
+
+@flow(name="predict", log_prints=True)
+def predict_flow():
+    _, x_test, _, _ = prepare_task()
+    predict_task(x_test)
+
+
+FLOWS = {
+    "install": install_flow,
+    "code": code_flow,
+    "all": all_flow,
+    "train": train_flow,
+    "entrainement": train_flow,
+    "evaluate": evaluate_flow,
+    "predict": predict_flow,
+}
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--flow", choices=FLOWS, required=True)
+    args = parser.parse_args()
+    FLOWS[args.flow]()
