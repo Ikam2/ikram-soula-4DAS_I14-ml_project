@@ -1,6 +1,7 @@
 import argparse
 import subprocess
 import sys
+from pathlib import Path
 
 import pandas as pd
 from prefect import flow, task
@@ -19,6 +20,18 @@ FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
 
 def run_tool(*args):
     subprocess.run([sys.executable, "-m", *args], check=True)
+
+
+REPO = "git@github.com:Ikam2/ikram-soula-4DAS_I14-ml_project.git"
+
+
+@task
+def fetch_task(target="."):
+    if (Path(target) / ".git").exists():
+        cmd = ["git", "-C", target, "pull", "--rebase", "--autostash"]
+    else:
+        cmd = ["git", "clone", REPO, target]
+    subprocess.run(cmd, check=True)
 
 
 @task
@@ -93,6 +106,7 @@ def code_flow():
 
 @flow(name="all", log_prints=True)
 def all_flow():
+    fetch_task()
     code_flow()
     x_train, x_test, y_train, y_test = prepare_task()
     model = train_task(x_train, y_train)
