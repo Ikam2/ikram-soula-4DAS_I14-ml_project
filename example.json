@@ -1,0 +1,10 @@
+{"race":"Caucasian","gender":"Female","age":6,"time_in_hospital":3,
+"medical_specialty":"InternalMedicine","num_lab_procedures":40,"num_procedures":1,
+"num_medications":15,"number_outpatient":0,"number_emergency":0,"number_inpatient":0,
+"number_diagnoses":7,"max_glu_serum":"Non testé","A1Cresult":"Non testé",
+"metformin":"No","repaglinide":"No","nateglinide":"No","glimepiride":"No",
+"glipizide":"No","glyburide":"No","pioglitazone":"No","rosiglitazone":"No",
+"acarbose":"No","insulin":"Steady","glyburide-metformin":"No","change":"No",
+"total_visits":0,"nb_meds_used":1,"nb_med_changes":0,"admission_type":"Emergency",
+"discharge_disposition":"Home","admission_source":"Emergency room",
+"diag_1_group":"Circulatoire","diag_2_group":"Diabète","diag_3_group":"Autre"}

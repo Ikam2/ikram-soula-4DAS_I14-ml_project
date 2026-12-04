@@ -281,3 +281,9 @@ def predict(features, model_path="model.joblib"):
     """Charge le modèle sauvegardé et retourne le score de risque de réadmission (entre 0 et 1) de chaque patient."""
     model = load_model(model_path)
     return model.predict_proba(features)[:, 1]
+
+
+def predict_one(model, features):
+    """Retourne le score de risque (entre 0 et 1) d'un seul patient."""
+    data = pd.DataFrame([features])[list(model.feature_names_in_)]
+    return float(model.predict_proba(data)[0, 1])

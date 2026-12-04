@@ -173,3 +173,4 @@ flake8
 bandit
 pytest
 prefect
+streamlit==1.68.0

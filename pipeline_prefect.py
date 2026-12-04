@@ -15,7 +15,13 @@ from main import (
     train_model,
 )
 
-FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
+FILES = [
+    "model_pipeline.py",
+    "main.py",
+    "pipeline_prefect.py",
+    "app.py",
+    "streamlit_app.py",
+]
 
 
 def run_tool(*args):
@@ -134,7 +140,31 @@ def predict_flow():
     predict_task(x_test)
 
 
+@task
+def api_task():
+    run_tool(
+        "uvicorn", "app:app", "--reload", "--host", "0.0.0.0", "--port", "8000"
+    )  # nosec B104
+
+
+@task
+def ui_task():
+    run_tool("streamlit", "run", "streamlit_app.py", "--server.port", "8501")
+
+
+@flow(name="api")
+def api_flow():
+    api_task()
+
+
+@flow(name="ui")
+def ui_flow():
+    ui_task()
+
+
 FLOWS = {
+    "api": api_flow,
+    "ui": ui_flow,
     "install": install_flow,
     "code": code_flow,
     "all": all_flow,
