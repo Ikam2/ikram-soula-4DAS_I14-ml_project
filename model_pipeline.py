@@ -1,8 +1,13 @@
 """Pipeline modulaire du projet Diabetes 130-US Hospitals (prédiction de la réadmission < 30 jours)."""
 
 import math
+import os
+import subprocess
+import tempfile
 
 import joblib
+import mlflow
+import mlflow.sklearn
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -13,6 +18,10 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from xgboost import XGBClassifier
 
 RS = 42  # graine aléatoire, identique à celle du notebook
+
+MLFLOW_URI = os.environ.get("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
+EXPERIMENT = "readmission-diabetes"
+mlflow.set_tracking_uri(MLFLOW_URI)
 
 COLS_MEDS_23 = [
     "metformin",
@@ -214,7 +223,7 @@ def make_prep(X):
     )
 
 
-def train_model(x_train, y_train):
+def train_model(x_train, y_train, n_estimators=600, learning_rate=0.02, max_depth=3):
     """Entraîne le XGBoost réglé (600 arbres) dans un Pipeline préprocesseur + modèle."""
     # Rapport négatifs / positifs, pour compenser le déséquilibre des classes
     spw = float((y_train == 0).sum() / (y_train == 1).sum())
@@ -224,9 +233,9 @@ def train_model(x_train, y_train):
             (
                 "clf",
                 XGBClassifier(
-                    n_estimators=600,
-                    learning_rate=0.02,
-                    max_depth=3,
+                    n_estimators=n_estimators,
+                    learning_rate=learning_rate,
+                    max_depth=max_depth,
                     subsample=0.8,
                     colsample_bytree=0.8,
                     scale_pos_weight=spw,
@@ -287,3 +296,76 @@ def predict_one(model, features):
     """Retourne le score de risque (entre 0 et 1) d'un seul patient."""
     data = pd.DataFrame([features])[list(model.feature_names_in_)]
     return float(model.predict_proba(data)[0, 1])
+
+
+def git_commit():
+    """Retourne le hash court du commit Git courant."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return out.stdout.strip()
+    except Exception:
+        return "inconnu"
+
+
+def log_training(model, x_train, y_train, params, run_name=None):
+    """Ouvre un run MLflow, enregistre paramètres, tags et modèle, retourne le run_id."""
+    mlflow.set_experiment(EXPERIMENT)
+    with mlflow.start_run(run_name=run_name) as run:
+        mlflow.log_params(
+            {
+                **params,
+                "test_size": 0.2,
+                "random_state": RS,
+                "n_train": len(x_train),
+                "n_features": x_train.shape[1],
+            }
+        )
+        mlflow.set_tags(
+            {
+                "author": "Ikram Soula",
+                "model": "XGBoost",
+                "git_commit": git_commit(),
+            }
+        )
+        mlflow.sklearn.log_model(
+            model,
+            name="model",
+            input_example=x_train.head(3),
+            skops_trusted_types=[
+                "xgboost.core.Booster",
+                "xgboost.sklearn.XGBClassifier",
+            ],
+        )
+        return run.info.run_id
+
+
+def log_evaluation(model, x_test, y_test, run_id):
+    """Rouvre le run d'entraînement, enregistre les métriques et la courbe ROC."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from sklearn.metrics import roc_curve
+
+    resultats = evaluate_model(model, x_test, y_test)
+    scores = model.predict_proba(x_test)[:, 1]
+    fpr, tpr, _ = roc_curve(y_test, scores)
+    with mlflow.start_run(run_id=run_id):
+        mlflow.log_metrics({k: float(v) for k, v in resultats.items()})
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "roc_curve.png")
+            plt.figure()
+            plt.plot(fpr, tpr, label="modèle")
+            plt.plot([0, 1], [0, 1], "--", label="hasard")
+            plt.xlabel("Taux de faux positifs")
+            plt.ylabel("Taux de vrais positifs")
+            plt.legend()
+            plt.savefig(path)
+            plt.close()
+            mlflow.log_artifact(path)
+    return resultats

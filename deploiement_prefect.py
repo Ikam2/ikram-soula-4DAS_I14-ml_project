@@ -2,7 +2,7 @@ from prefect import serve
 from prefect.schedules import Cron
 
 from clean_flow import clean_flow
-from pipeline_prefect import (all_flow, code_flow, evaluate_flow,
+from pipeline_prefect import (api_flow, ui_flow, all_flow, code_flow, evaluate_flow,
                               install_flow, predict_flow, train_flow)
 
 TZ = "Africa/Tunis"
@@ -25,4 +25,6 @@ if __name__ == "__main__":
         install_flow.to_deployment(name="ml-pipeline-install"),
         code_flow.to_deployment(name="ml-pipeline-code"),
         clean_flow.to_deployment(name="ml-pipeline-clean"),
+        api_flow.to_deployment(name="ml-pipeline-api"),
+        ui_flow.to_deployment(name="ml-pipeline-ui"),
     )

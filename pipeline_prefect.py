@@ -15,6 +15,8 @@ from main import (
     train_model,
 )
 
+from model_pipeline import log_evaluation, log_training
+
 FILES = [
     "model_pipeline.py",
     "main.py",
@@ -66,8 +68,23 @@ def prepare_task():
 
 
 @task
-def train_task(x_train, y_train):
-    return train_model(x_train, y_train)
+def train_task(
+    x_train, y_train, n_estimators=600, max_depth=3, learning_rate=0.02, run_name=None
+):
+    model = train_model(
+        x_train,
+        y_train,
+        n_estimators=n_estimators,
+        learning_rate=learning_rate,
+        max_depth=max_depth,
+    )
+    params = {
+        "n_estimators": n_estimators,
+        "max_depth": max_depth,
+        "learning_rate": learning_rate,
+    }
+    run_id = log_training(model, x_train, y_train, params, run_name)
+    return model, run_id
 
 
 @task
@@ -81,8 +98,11 @@ def load_task():
 
 
 @task
-def evaluate_task(model, x_test, y_test):
-    evaluate_model(model, x_test, y_test)
+def evaluate_task(model, x_test, y_test, run_id=None):
+    if run_id:
+        log_evaluation(model, x_test, y_test, run_id)
+    else:
+        evaluate_model(model, x_test, y_test)
 
 
 @task
@@ -111,19 +131,25 @@ def code_flow():
 
 
 @flow(name="all", log_prints=True)
-def all_flow():
+def all_flow(n_estimators=600, max_depth=3, learning_rate=0.02, run_name=None):
     fetch_task()
     code_flow()
     x_train, x_test, y_train, y_test = prepare_task()
-    model = train_task(x_train, y_train)
+    start_mlflow_task()
+    model, run_id = train_task(
+        x_train, y_train, n_estimators, max_depth, learning_rate, run_name
+    )
     save_task(model)
-    evaluate_task(model, x_test, y_test)
+    evaluate_task(model, x_test, y_test, run_id)
 
 
 @flow(name="train", log_prints=True)
-def train_flow():
+def train_flow(n_estimators=600, max_depth=3, learning_rate=0.02, run_name=None):
     x_train, _, y_train, _ = prepare_task()
-    model = train_task(x_train, y_train)
+    start_mlflow_task()
+    model, run_id = train_task(
+        x_train, y_train, n_estimators, max_depth, learning_rate, run_name
+    )
     save_task(model)
 
 
@@ -174,8 +200,49 @@ FLOWS = {
     "predict": predict_flow,
 }
 
+
+@task
+def start_mlflow_task():
+    """Démarre le serveur MLflow s'il ne répond pas sur le port 5000."""
+    import socket
+    import subprocess
+    import time
+
+    def running():
+        with socket.socket() as sock:
+            return sock.connect_ex(("127.0.0.1", 5000)) == 0
+
+    if running():
+        print("MLflow tourne déjà")
+        return
+    subprocess.run(["make", "mlflow"], check=True)
+    for _ in range(60):
+        if running():
+            print("MLflow démarré")
+            return
+        time.sleep(1)
+    raise RuntimeError("MLflow ne répond pas, voir mlflow.log")
+
+
+@flow(name="mlflow")
+def mlflow_flow():
+    start_mlflow_task()
+
+
+FLOWS["mlflow"] = mlflow_flow
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--flow", choices=FLOWS, required=True)
+    parser.add_argument("--n-estimators", type=int, default=600)
+    parser.add_argument("--max-depth", type=int, default=3)
+    parser.add_argument("--learning-rate", type=float, default=0.02)
+    parser.add_argument("--run-name", default=None)
     args = parser.parse_args()
-    FLOWS[args.flow]()
+    if args.flow in ("all", "train", "entrainement"):
+        FLOWS[args.flow](
+            args.n_estimators, args.max_depth, args.learning_rate, args.run_name
+        )
+    else:
+        FLOWS[args.flow]()

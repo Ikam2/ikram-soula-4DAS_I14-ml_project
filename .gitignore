@@ -6,3 +6,10 @@ __pycache__/
 .pytest_cache/
 .env
 *.log
+mlflow.db
+mlruns/
+mlartifacts/
+mlflow.log
+prefect.log
+uvicorn.log
+*.bak
