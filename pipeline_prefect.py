@@ -145,12 +145,13 @@ def all_flow(n_estimators=600, max_depth=3, learning_rate=0.02, run_name=None):
 
 @flow(name="train", log_prints=True)
 def train_flow(n_estimators=600, max_depth=3, learning_rate=0.02, run_name=None):
-    x_train, _, y_train, _ = prepare_task()
+    x_train, x_test, y_train, y_test = prepare_task()
     start_mlflow_task()
     model, run_id = train_task(
         x_train, y_train, n_estimators, max_depth, learning_rate, run_name
     )
     save_task(model)
+    evaluate_task(model, x_test, y_test, run_id)
 
 
 @flow(name="evaluate", log_prints=True)
